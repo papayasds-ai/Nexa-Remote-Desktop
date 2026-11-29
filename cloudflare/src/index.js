@@ -30,7 +30,7 @@ export default {
 };
 
 export class Hub {
-  constructor(ctx, env) { this.ctx = ctx; this.env = env; this.ipReq = new Map(); this.ipMsg = new Map(); }
+  constructor(ctx, env) { this.ctx = ctx; this.env = env; this.ipReq = new Map(); this.ipMsg = new Map(); this.ipHello = new Map(); }
 
   async fetch(req) {
     if (req.headers.get('Upgrade') !== 'websocket') {                    // internal broadcast: tell every online device to update now
@@ -80,6 +80,10 @@ export class Hub {
     const send = (w, o) => { try { w.send(JSON.stringify(o)); } catch (_) {} };
 
     if (m.t === 'hello') {
+      // identity registrations per IP: stops someone minting thousands of device keys to hunt for a colliding ID
+      const hl = (this.ipHello.get(att.ip) || []).filter(t => now - t < 60000); hl.push(now); this.ipHello.set(att.ip, hl);
+      if (this.ipHello.size > 2000) for (const [k, v] of this.ipHello) if (!v.length || now - v[v.length - 1] > 60000) this.ipHello.delete(k);
+      if (hl.length > 60) return ws.close(1008, 'too many sign-ins');
       if (!this.env.SERVER_SECRET) return send(ws, { t: 'deny', from: '000000000', reason: 'Server misconfigured: SERVER_SECRET not set.' });
       if (typeof m.key !== 'string' || !/^[0-9a-f]{64}$/.test(m.key)) return ws.close(1008, 'bad key');
       const id = await this.idFor(m.key);
