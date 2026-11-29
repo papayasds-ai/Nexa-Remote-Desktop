@@ -352,7 +352,8 @@ async function onHostFile(d) {
     } else if (m.k === 'fe' && rx) {
       const r = rx; rx = null; await r.q;
       const res = await window.nexa.fileClose(r.id, r.got === r.size);
-      if (res && res.ok) { fsend({ k: 'done', name: r.name }); toast('File received: ' + r.name + ' (Downloads\\NexaDesk Received)'); log('host', host.peer, 'file received: ' + r.name); }
+      if (res && res.ok) { fsend({ k: 'done', name: r.name }); toast('File received: ' + r.name + ' (Downloads\\NexaDesk Received)'); log('host', host.peer, 'file received: ' + r.name);
+        if (/\.(exe|msi|bat|cmd|ps1|vbs|vbe|js|jse|wsf|scr|lnk|hta|jar|dll|com|reg|scf)$/i.test(r.name)) setTimeout(() => toast('Careful: ' + r.name + ' is a program file. Do not open it unless you trust the sender.'), 3400); }
       else fsend({ k: 'no', why: 'file was incomplete' });
     } else if (m.k === 'fa') abortRx();
   } else if (rx) {
