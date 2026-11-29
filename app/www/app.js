@@ -837,6 +837,9 @@ if (canHost && window.nexa.admin) {
 }
 $('#savePerm').onclick = async () => {
   const v = $('#permPw').value; if (v.length < 12) return toast('Use at least 12 characters');
+  // The challenge response travels through the signaling server, so a weak password could be guessed offline: refuse easy ones.
+  const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter(r => r.test(v)).length;
+  if (new Set(v).size < 8 || (classes < 3 && v.length < 16) || /password|qwerty|123456|letmein|admin|welcome|nexadesk|(.)\1{3}/i.test(v)) return toast('Too easy to guess: mix upper and lower case, numbers and symbols (or use 16+ random characters)');
   const sec = window.nexa && window.nexa.secret && window.nexa.secret.available ? window.nexa.secret : null;
   if (sec) { if (!(await sec.set(v))) return toast('Could not store the password securely'); localStorage.removeItem('nx_permpw'); }
   else S.set('permpw', v);
