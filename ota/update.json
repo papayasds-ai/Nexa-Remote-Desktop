@@ -1,9 +1,9 @@
 {
-    "version":  "1.0.137",
-    "bundle":  "www-1.0.137.zip",
-    "sha256":  "ffd182a488e707d06c9e6949e6fb43d81acd074534bfdddc8421e5d7c4c7eb5f",
+    "version":  "1.0.138",
+    "bundle":  "www-1.0.138.zip",
+    "sha256":  "e569521617ba8b7c904960cb6bf836e2699c922f3185dbaa7dde3690b2451bd5",
     "server":  "wss://nexadesk-signaling.papayasds.workers.dev",
-    "released":  "2026-11-29T23:23:12.0829728Z",
+    "released":  "2026-11-29T23:38:31.8840446Z",
     "mirrors":  {
                     "web":  "https://raw.githubusercontent.com/papayasds-ai/Nexa-Remote-Desktop/HEAD/ota/",
                     "app":  "https://github.com/papayasds-ai/Nexa-Remote-Desktop/releases/download/ota/"
@@ -15,15 +15,15 @@
     "keyId":  "",
     "force":  true,
     "native":  {
-                   "version":  "1.0.137",
+                   "version":  "1.0.138",
                    "windows":  {
-                                   "url":  "https://github.com/papayasds-ai/Nexa-Remote-Desktop/releases/download/ota/NexaDesk-Setup-1.0.137.exe",
-                                   "sha256":  "b7138910e67d31af0e09d64b3f9fbf605c3584c365e788d27b377ec71eed2a81"
+                                   "url":  "https://github.com/papayasds-ai/Nexa-Remote-Desktop/releases/download/ota/NexaDesk-Setup-1.0.138.exe",
+                                   "sha256":  "15307ece7c609b398d7006e0aa8db060f7032d446c29597ae0abde8aea484ef6"
                                },
                    "android":  {
-                                   "url":  "https://nexadesk-signaling.papayasds.workers.dev/NexaDesk-1.0.137.apk",
-                                   "sha256":  "b620f84c28dbe32e0b2c7af40aff60fba36a35fe78ecb0d6a726c7c075950367",
-                                   "version":  "1.0.137",
+                                   "url":  "https://nexadesk-signaling.papayasds.workers.dev/NexaDesk-1.0.138.apk",
+                                   "sha256":  "34aabeec311ab5a685fdc7fe8aad1b157fdc4a817e221b54ff6825fe30bea8e2",
+                                   "version":  "1.0.138",
                                    "minUpdaterVersion":  "1.0.124"
                                }
                }
