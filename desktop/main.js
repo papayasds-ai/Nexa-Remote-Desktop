@@ -177,6 +177,10 @@ ipcMain.handle('nx-trusted-set', (e, v) => {
 });
 // host comfort (Windows): keep the PC from sleeping while NexaDesk runs, and optionally start with Windows (minimized)
 let awakeId = null;
+ipcMain.handle('nx-lock', e => {   // lock the Windows session (an injected Win+L is ignored by Windows)
+  if (!fromOurWindow(e) || process.platform !== 'win32') return false;
+  return new Promise(ok => execFile('rundll32.exe', ['user32.dll,LockWorkStation'], { windowsHide: true }, err => { slog(err ? 'lock failed: ' + err.message : 'PC locked'); ok(!err); }));
+});
 ipcMain.handle('nx-power', (e, o) => {
   if (!fromOurWindow(e) || !o || process.platform !== 'win32') return { ok: false };
   try {

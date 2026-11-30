@@ -306,7 +306,8 @@ function endHost(notify) {
   if (!S.get('unattended', false)) newPw();       // rotate one-time password after every session
   if (!closing && S.get('lockOnEnd', false) && h.perm && h.perm.control && h.t0 && Date.now() - h.t0 > 3000) lockThisPc();
 }
-function lockThisPc() {                            // same keys as the "Lock PC" button (Win+L), pressed locally
+function lockThisPc() {                            // Windows does not honour an injected Win+L, so ask the app to call LockWorkStation; old apps fall back to the keys
+  if (window.nexa && window.nexa.lock) { window.nexa.lock().catch(() => {}); return; }
   const keys = COMBOS['win-l']; if (!keys || !window.nexa) return;
   keys.forEach(vk => window.nexa.input(`K ${vk} 1 ${EXT.has(vk) ? 1 : 0}`));
   [...keys].reverse().forEach(vk => window.nexa.input(`K ${vk} 0 ${EXT.has(vk) ? 1 : 0}`));
@@ -324,6 +325,7 @@ function onHostInput(raw) {
   if (m.k === 'q') { if (typeof m.v === 'string' && Object.prototype.hasOwnProperty.call(QUALITY, m.v)) applyQuality(m.v); return; }
   if (!host.perm.control) return;
   switch (m.k) {
+    case 'lock': lockThisPc(); break;
     case 'm': if (nm(m.x) && nm(m.y)) inp(`M ${Math.round(m.x * 65535)} ${Math.round(m.y * 65535)}`); break;
     case 'd': case 'u': if ('lrm'.includes(m.b) && m.b.length === 1) inp(`${m.k === 'd' ? 'D' : 'U'} ${m.b}`); break;
     case 'w': if (typeof m.v === 'number') inp(`W ${Math.max(-1200, Math.min(1200, Math.round(m.v)))}`); break;
@@ -580,6 +582,7 @@ const COMBOS = { 'ctrl-c': [17, 67], 'ctrl-v': [17, 86], 'ctrl-x': [17, 88], 'ct
 for (let i = 1; i <= 12; i++) COMBOS['f' + i] = [111 + i];
 function sendCombo(name) {
   const keys = COMBOS[name]; if (!keys) return;
+  if (name === 'win-l') dcs({ k: 'lock' });          // Windows ignores a pressed Win+L: the PC locks itself when asked (the keys below still go to older versions)
   keys.forEach(vk => dcs({ k: 'kd', vk, ext: EXT.has(vk) }));
   [...keys].reverse().forEach(vk => dcs({ k: 'ku', vk, ext: EXT.has(vk) }));
 }

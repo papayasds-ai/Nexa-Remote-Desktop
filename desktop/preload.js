@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('nexa', {
     getTrusted: () => ipcRenderer.invoke('nx-trusted-get'),
     setTrusted: v => ipcRenderer.invoke('nx-trusted-set', v)
   },
+  lock: () => ipcRenderer.invoke('nx-lock'),
   power: o => ipcRenderer.invoke('nx-power', o),
   nativeVersion: () => ipcRenderer.invoke('nx-native-version'),
   nativeInstall: o => ipcRenderer.invoke('nx-native-install', o),
