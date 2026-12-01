@@ -239,6 +239,47 @@ function askConsent(from, options = {}) {
     $('#mdNo').onclick = () => done(null);
   });
 }
+// ---- locked PC: while Windows shows the lock screen, the lock-screen helper's pictures replace the screen capture (and typing goes to the helper in main.js) ----
+function startLockWatch() {
+  const h = host; if (!h || !window.nexa || !window.nexa.lockSvc) return;
+  h.lockTimer = setInterval(async () => {
+    if (host !== h) return clearInterval(h.lockTimer);
+    let st = 'off'; try { st = await window.nexa.lockSvc.state(); } catch (_) {}
+    if (st === 'secure' && !h.sec) await enterSecure(h);
+    else if (st !== 'secure' && h.sec) await leaveSecure(h);
+  }, 800);
+}
+async function enterSecure(h) {
+  h.sec = true;
+  try {
+    h.cv = document.createElement('canvas'); h.cv.width = 1280; h.cv.height = 720;
+    const ctx = h.cv.getContext('2d'); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 1280, 720);
+    const track = h.cv.captureStream(10).getVideoTracks()[0]; try { track.contentHint = 'detail'; } catch (_) {}
+    h.vsender = h.pc.getSenders().find(s => s.track && s.track.kind === 'video'); h.origTrack = h.vsender.track;
+    await h.vsender.replaceTrack(track);
+    log('host', h.peer, 'PC locked: showing the lock screen');
+    (async () => {
+      while (host === h && h.sec) {
+        let b = null; try { b = await window.nexa.lockSvc.frame(); } catch (_) {}
+        if (b && b.length) { try { const bm = await createImageBitmap(new Blob([b], { type: 'image/jpeg' })); if (h.cv.width !== bm.width || h.cv.height !== bm.height) { h.cv.width = bm.width; h.cv.height = bm.height; } ctx.drawImage(bm, 0, 0); bm.close(); } catch (_) {} }
+        await new Promise(r => setTimeout(r, 120));
+      }
+    })();
+  } catch (_) { h.sec = false; }
+}
+async function leaveSecure(h) {
+  h.sec = false;
+  try {
+    let t = h.origTrack;
+    if (!t || t.readyState !== 'live') {   // the screen capture stopped while locked: start it again (no prompt, the app picks the screen itself)
+      const s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false });
+      t = s.getVideoTracks()[0]; try { t.contentHint = 'detail'; } catch (_) {}
+      t.onended = () => { if (host === h && !h.sec) endHost(true); };
+      h.stream = s;
+    }
+    await h.vsender.replaceTrack(t); h.origTrack = null; log('host', h.peer, 'PC unlocked: back to the normal screen');
+  } catch (_) { endHost(true); }
+}
 async function startHost(from, secret, perm) {
   const wantSound = S.get('shareAudio', false); let stream;
   try { stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: wantSound }); }
@@ -248,7 +289,13 @@ async function startHost(from, secret, perm) {
   renderActiveSession();
   stream.getTracks().forEach(t => { if (t.kind === 'video') { try { t.contentHint = 'detail'; } catch (_) {} } pc.addTrack(t, stream); });
   preferCodec(pc, S.get('codec', 'auto'));
-  stream.getVideoTracks()[0].onended = () => endHost(true);
+  const hh = host;
+  stream.getVideoTracks()[0].onended = async () => {   // the capture can stop on its own while the PC is locked: that is not the end of the session
+    let st = 'off'; try { st = window.nexa && window.nexa.lockSvc ? await window.nexa.lockSvc.state() : 'off'; } catch (_) {}
+    if (host !== hh || hh.sec || st === 'secure') return;
+    endHost(true);
+  };
+  startLockWatch();
   const dc = pc.createDataChannel('ctl', { ordered: true }); host.dc = dc;
   dc.onmessage = e => onHostInput(e.data);
   const fdc = pc.createDataChannel('file', { ordered: true }); fdc.binaryType = 'arraybuffer'; host.fdc = fdc;   // files from the viewer
@@ -297,7 +344,7 @@ function applyQuality(q) {
   });
 }
 function endHost(notify) {
-  if (!host) return; const h = host; host = null;
+  if (!host) return; const h = host; host = null; h.sec = false; clearInterval(h.lockTimer);
   renderActiveSession();
   if (notify) send({ t: 'bye', to: h.peer });
   try { h.dc && h.dc.close(); } catch (_) {} try { h.pc.close(); } catch (_) {}
@@ -814,6 +861,21 @@ if (canHost && window.nexa.power) {
   window.nexa.power({ tray: tr.checked }).catch(() => {});
   tr.onchange = async e => { S.set('tray', e.target.checked); const r = await window.nexa.power({ tray: e.target.checked }); toast(r && r.ok ? (e.target.checked ? 'Closing the window now keeps NexaDesk running in the tray' : 'Closing the window quits NexaDesk') : 'Could not change this'); };
   au.onchange = async e => { const r = await window.nexa.power({ autostart: e.target.checked }); if (!r || !r.ok) { e.target.checked = !e.target.checked; return toast('Could not change this (install the app first)'); } toast(e.target.checked ? 'NexaDesk will start when you sign in' : 'Autostart: off'); };
+}
+// lock-screen control: a separate helper lets the viewer see and type into the Windows lock screen
+if (canHost && window.nexa.lockSvc) {
+  const refreshLk = async () => {
+    const r = await window.nexa.lockSvc.setup({}); if (!r || !r.ok) return;
+    $('#pcCard').hidden = false; $('#lockSvcRow').hidden = false; $('#optLockSvc').checked = !!r.task;
+    $('#lockSvcState').textContent = r.task ? (r.running ? 'On: the helper is running. While this PC is locked, the viewer sees the lock screen and can type into it.' : 'On, but the helper is not running yet (it starts with Windows: wait a few seconds or restart the PC).') : 'Off: when this PC is locked the viewer cannot see or control it.';
+  };
+  $('#optLockSvc').onchange = async e => {
+    toast('Windows will ask for permission...');
+    const r = await window.nexa.lockSvc.setup({ enable: e.target.checked });
+    if (!r || !r.ok) { e.target.checked = !e.target.checked; toast('Not changed (' + ((r && r.why) || 'cancelled') + ')'); } else toast(e.target.checked ? 'Lock-screen control enabled' : 'Lock-screen control disabled');
+    refreshLk();
+  };
+  refreshLk();
 }
 // administrator mode: input into elevated windows (Task Manager, installers, other admin tools) only works when NexaDesk itself runs elevated
 if (canHost && window.nexa.admin) {

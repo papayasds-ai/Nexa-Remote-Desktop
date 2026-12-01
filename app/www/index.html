@@ -135,6 +135,11 @@
           <button id="btnElevate" class="primary" hidden>Restart NexaDesk as administrator</button>
           <label class="chk" id="rowAdminAuto" hidden><input type="checkbox" id="optAdminAuto"> Start as administrator when I sign in to Windows (no prompt each time)</label>
         </div>
+        <div id="lockSvcRow" hidden>
+          <div class="lbl">Lock screen</div>
+          <label class="chk"><input type="checkbox" id="optLockSvc"> <b>Control the Windows lock screen remotely:</b> the viewer can see the lock screen and type your PIN or password (needs administrator once)</label>
+          <div id="lockSvcState" class="hint"></div>
+        </div>
       </div>
     </section>
   </main>

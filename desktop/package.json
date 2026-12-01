@@ -29,6 +29,10 @@
         "to": "inputhelper.ps1"
       },
       {
+        "from": "locksvc.cs",
+        "to": "locksvc.cs"
+      },
+      {
         "from": "icon.ico",
         "to": "icon.ico"
       },

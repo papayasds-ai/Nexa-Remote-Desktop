@@ -337,9 +337,91 @@ ipcMain.handle('nx-admin-input', async (e, o) => {
   try { if (task) { const h = f => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex'); stale = h(helperPath()) !== h(PD_HELPER()); } } catch (_) {}
   return { ok: true, task, connected: !!adminSock, elevated: await elevatedP, stale };
 });
+// ---- lock-screen control: a SEPARATE helper (NexaLockSvc.exe, runs as SYSTEM) can show and type into the LOCKED Windows screen. It does not use or change the admin input helper. ----
+const LOCK_TASK = 'NexaDesk LockSvc', LOCK_PIPE = '\\\\.\\pipe\\NexaDeskLockAgent';
+let lockOn = false, lockSecure = false, lockSock = null, lockBuf = Buffer.alloc(0), lockWait = null, lockChain = Promise.resolve();
+function lockConnect() {
+  return new Promise(ok => {
+    if (lockSock && !lockSock.destroyed) return ok(lockSock);
+    const s = require('net').connect({ path: LOCK_PIPE });
+    s.on('error', () => { if (lockSock === s) lockSock = null; ok(null); });
+    s.on('close', () => { if (lockSock === s) lockSock = null; });
+    s.on('data', d => { lockBuf = Buffer.concat([lockBuf, d]); if (lockWait) lockWait(); });
+    s.once('connect', () => { lockSock = s; lockBuf = Buffer.alloc(0); ok(s); });
+  });
+}
+function lockCall(line, frame) {   // one request at a time; frame=true expects "N" or "J <len>" + JPEG bytes, otherwise one text line
+  const run = async () => {
+    const s = await lockConnect(); if (!s) return null;
+    lockBuf = Buffer.alloc(0);
+    return new Promise(res => {
+      let done = false; const fin = v => { if (done) return; done = true; lockWait = null; clearTimeout(t); res(v); };
+      const t = setTimeout(() => { try { s.destroy(); } catch (_) {} fin(null); }, 3000);
+      lockWait = () => {
+        const nl = lockBuf.indexOf(10); if (nl < 0) return;
+        const head = lockBuf.slice(0, nl).toString('latin1').trim();
+        if (!frame) return fin(head);
+        const m = /^J (\d{1,8})$/.exec(head); if (!m) return fin(null);
+        const len = +m[1]; if (len > 8 * 1024 * 1024) return fin(null);
+        if (lockBuf.length >= nl + 1 + len) fin(Buffer.from(lockBuf.slice(nl + 1, nl + 1 + len)));
+      };
+      try { s.write(line + '\n'); } catch (_) { return fin(null); }
+      lockWait();
+    });
+  };
+  const p = lockChain.then(run, run); lockChain = p.catch(() => {}); return p;
+}
+if (process.platform === 'win32') {
+  execFile('schtasks.exe', ['/Query', '/TN', LOCK_TASK], { windowsHide: true }, err => { lockOn = !err; if (lockOn) slog('lock-screen control task found'); });
+  setInterval(async () => { if (!lockOn) { lockSecure = false; return; } const r = await lockCall('S'); const now = r === 'secure'; if (now !== lockSecure) slog(now ? 'locked screen is being served' : 'locked screen no longer active'); lockSecure = now; }, 700);
+}
+const userSid = () => new Promise(ok => execFile('whoami.exe', ['/user', '/fo', 'csv', '/nh'], { windowsHide: true }, (err, out) => { const m = !err && /(S-1-\d+(?:-\d+)+)/.exec(String(out)); ok(m ? m[1] : ''); }));
+ipcMain.handle('nx-locksvc', async (e, o) => {
+  if (!fromOurWindow(e) || process.platform !== 'win32') return { ok: false };
+  o = o || {};
+  const elevate = script => runOk('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command',
+    "try { Start-Process -FilePath powershell.exe -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-EncodedCommand','" + Buffer.from(script, 'utf16le').toString('base64') + "' -ErrorAction Stop; exit 0 } catch { exit 1 }"]);
+  if (o.enable === true) {
+    if (!app.isPackaged) return { ok: false, why: 'only in the installed app' };
+    const sid = await userSid(); if (!/^S-1-\d+(-\d+)+$/.test(sid)) return { ok: false, why: 'could not read your Windows account' };
+    const q = s => String(s).replace(/'/g, "''");
+    const script = [
+      "$ErrorActionPreference='Stop'",
+      "$d=Join-Path $env:ProgramData 'NexaDesk'; New-Item -ItemType Directory -Force $d | Out-Null",
+      "Get-ScheduledTask -TaskName '" + LOCK_TASK + "' -ErrorAction SilentlyContinue | Stop-ScheduledTask -ErrorAction SilentlyContinue",
+      "Get-Process -Name NexaLockSvc -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue",
+      "Start-Sleep -Seconds 1",
+      "$src=Join-Path $d 'locksvc.cs'; Copy-Item -LiteralPath '" + q(resPath('locksvc.cs')) + "' -Destination $src -Force",
+      "$exe=Join-Path $d 'NexaLockSvc.exe'; $csc=Join-Path $env:windir 'Microsoft.NET\\Framework64\\v4.0.30319\\csc.exe'",
+      "& $csc /nologo /target:winexe /optimize+ \"/out:$exe\" /r:System.Drawing.dll \"$src\" | Out-Null",
+      "if ($LASTEXITCODE -ne 0 -or -not (Test-Path $exe)) { throw 'compile failed' }",
+      "Set-Content -LiteralPath (Join-Path $d 'owner.sid') -Value '" + sid + "' -Encoding ASCII",
+      "& icacls.exe $d /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null",
+      "$a=New-ScheduledTaskAction -Execute $exe -Argument '--controller'",
+      "$t=New-ScheduledTaskTrigger -AtStartup",
+      "$p=New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest",
+      "$s=New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)",
+      "Register-ScheduledTask -TaskName '" + LOCK_TASK + "' -Action $a -Trigger $t -Principal $p -Settings $s -Force | Out-Null",
+      "Start-ScheduledTask -TaskName '" + LOCK_TASK + "'"
+    ].join('\r\n');
+    const ok = await elevate(script);
+    const has = await runOk('schtasks.exe', ['/Query', '/TN', LOCK_TASK]);
+    if (!ok || !has) return { ok: false, why: 'cancelled or failed' };
+    lockOn = true; slog('lock-screen control enabled');
+  } else if (o.enable === false) {
+    const ok = await elevate("Get-ScheduledTask -TaskName '" + LOCK_TASK + "' -ErrorAction SilentlyContinue | Stop-ScheduledTask -ErrorAction SilentlyContinue\r\nUnregister-ScheduledTask -TaskName '" + LOCK_TASK + "' -Confirm:$false -ErrorAction SilentlyContinue\r\nGet-Process -Name NexaLockSvc -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue");
+    if (ok) { lockOn = false; lockSecure = false; try { lockSock && lockSock.destroy(); } catch (_) {} slog('lock-screen control disabled'); }
+  }
+  const task = await runOk('schtasks.exe', ['/Query', '/TN', LOCK_TASK]); lockOn = task;
+  const st = task ? await lockCall('S') : null;
+  return { ok: true, task, running: st === 'normal' || st === 'secure' };
+});
+ipcMain.handle('nx-lock-state', e => (fromOurWindow(e) ? (lockOn ? (lockSecure ? 'secure' : 'normal') : 'off') : 'off'));
+ipcMain.handle('nx-lock-frame', async e => (fromOurWindow(e) && lockOn && lockSecure ? await lockCall('F', true) : null));
 ipcMain.on('nx-input', (e, cmd) => {
   if (!win || e.sender !== win.webContents) return;
   if (typeof cmd !== 'string' || !CMD.test(cmd)) return;        // strict whitelist: nothing else reaches PowerShell
+  if (lockSecure) { lockCall('I ' + cmd); return; }              // the PC is locked: the lock-screen helper types, the normal paths cannot reach that screen
   if (adminOn) { adminLaunch(); if (adminSock) { try { adminSock.write(cmd + '\n'); return; } catch (_) {} } }   // elevated helper when it is connected
   ensureHelper(); if (helper) helper.stdin.write(cmd + '\n');
 });

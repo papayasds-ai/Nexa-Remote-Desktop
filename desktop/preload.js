@@ -23,6 +23,7 @@ contextBridge.exposeInMainWorld('nexa', {
     setTrusted: v => ipcRenderer.invoke('nx-trusted-set', v)
   },
   lock: () => ipcRenderer.invoke('nx-lock'),
+  lockSvc: { setup: o => ipcRenderer.invoke('nx-locksvc', o || {}), state: () => ipcRenderer.invoke('nx-lock-state'), frame: () => ipcRenderer.invoke('nx-lock-frame') },
   power: o => ipcRenderer.invoke('nx-power', o),
   nativeVersion: () => ipcRenderer.invoke('nx-native-version'),
   nativeInstall: o => ipcRenderer.invoke('nx-native-install', o),
