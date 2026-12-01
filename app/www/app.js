@@ -290,10 +290,20 @@ async function startHost(from, secret, perm) {
   stream.getTracks().forEach(t => { if (t.kind === 'video') { try { t.contentHint = 'detail'; } catch (_) {} } pc.addTrack(t, stream); });
   preferCodec(pc, S.get('codec', 'auto'));
   const hh = host;
-  stream.getVideoTracks()[0].onended = async () => {   // the capture can stop on its own while the PC is locked: that is not the end of the session
-    let st = 'off'; try { st = window.nexa && window.nexa.lockSvc ? await window.nexa.lockSvc.state() : 'off'; } catch (_) {}
-    if (host !== hh || hh.sec || st === 'secure') return;
-    endHost(true);
+  stream.getVideoTracks()[0].onended = async () => {   // Windows stops desktop capture before the lock helper reports the secure desktop
+    if (host !== hh || hh.sec) return;
+    const svc = window.nexa && window.nexa.lockSvc;
+    if (svc) {
+      // LockWorkStation switches desktops asynchronously. Do not tear down WebRTC
+      // on the capture-ended event while the helper is still detecting that switch.
+      const until = Date.now() + 5000;
+      while (host === hh && !hh.sec && Date.now() < until) {
+        let st = 'off'; try { st = await svc.state(); } catch (_) {}
+        if (st === 'secure') { await enterSecure(hh); return; }
+        await new Promise(r => setTimeout(r, 200));
+      }
+    }
+    if (host === hh && !hh.sec) endHost(true);
   };
   startLockWatch();
   const dc = pc.createDataChannel('ctl', { ordered: true }); host.dc = dc;
