@@ -877,12 +877,20 @@ if (canHost && window.nexa.lockSvc) {
   const refreshLk = async () => {
     const r = await window.nexa.lockSvc.setup({}); if (!r || !r.ok) return;
     $('#pcCard').hidden = false; $('#lockSvcRow').hidden = false; $('#optLockSvc').checked = !!r.task;
+    $('#btnLockSvcUpdate').hidden = !r.task;
     $('#lockSvcState').textContent = r.task ? (r.running ? 'On: the helper is running. While this PC is locked, the viewer sees the lock screen and can type into it.' : 'On, but the helper is not running yet (it starts with Windows: wait a few seconds or restart the PC).') : 'Off: when this PC is locked the viewer cannot see or control it.';
   };
   $('#optLockSvc').onchange = async e => {
     toast('Windows will ask for permission...');
     const r = await window.nexa.lockSvc.setup({ enable: e.target.checked });
     if (!r || !r.ok) { e.target.checked = !e.target.checked; toast('Not changed (' + ((r && r.why) || 'cancelled') + ')'); } else toast(e.target.checked ? 'Lock-screen control enabled' : 'Lock-screen control disabled');
+    refreshLk();
+  };
+  $('#btnLockSvcUpdate').onclick = async () => {
+    toast('Windows will ask for permission to repair or update lock-screen control…');
+    const r = await window.nexa.lockSvc.setup({ enable: true });
+    if (!r || !r.ok) toast('Lock-screen control was not updated (' + ((r && r.why) || 'cancelled') + ')');
+    else toast('Lock-screen control repaired or updated');
     refreshLk();
   };
   refreshLk();

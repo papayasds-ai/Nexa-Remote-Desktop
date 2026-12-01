@@ -205,7 +205,11 @@ static class P
         }
     }
 
-    // locked workstation only: the input desktop must be the Winlogon desktop AND Windows must report the session as locked (a UAC prompt is on the same desktop but is not "locked")
+    // Follow the lock-to-sign-in flow on Winlogon. Windows can clear SessionFlags
+    // as soon as the user opens the sign-in prompt, before the desktop changes.
+    // Keep serving that prompt only if we observed this same flow begin locked.
+    // UAC on Winlogon is still rejected because it starts from the normal desktop.
+    static bool lockFlow;
     static bool IsSecure()
     {
         try
@@ -214,8 +218,11 @@ static class P
             if (!WTSQuerySessionInformation(IntPtr.Zero, (uint)Process.GetCurrentProcess().SessionId, 25, out buf, out len)) return false;
             bool locked;
             try { locked = len >= 16 && Marshal.ReadInt32(buf, 12) == 0; } finally { WTSFreeMemory(buf); }
-            if (!locked) return false;
-            return Attach() == "Winlogon";
+            string desk = Attach();
+            if (desk == "Default") { lockFlow = false; return false; }
+            if (desk != "Winlogon") return false;
+            if (locked) lockFlow = true;
+            return locked || lockFlow;
         }
         catch (Exception e) { Log("state: " + e.Message); return false; }
     }
