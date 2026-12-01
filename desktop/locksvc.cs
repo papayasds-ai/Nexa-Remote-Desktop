@@ -205,11 +205,13 @@ static class P
         }
     }
 
-    // Follow the lock-to-sign-in flow on Winlogon. Windows can clear SessionFlags
-    // as soon as the user opens the sign-in prompt, before the desktop changes.
-    // Keep serving that prompt only if we observed this same flow begin locked.
-    // UAC on Winlogon is still rejected because it starts from the normal desktop.
+    // Follow the lock-to-sign-in flow. Windows briefly reports the Default
+    // desktop between the lock screen and Winlogon sign-in UI; require it to stay
+    // there for three seconds before treating the workstation as unlocked.
+    // UAC on Winlogon is rejected unless a lock flow was observed first.
     static bool lockFlow;
+    static DateTime defaultSince = DateTime.MinValue;
+    static string lastState = "";
     static bool IsSecure()
     {
         try
@@ -219,10 +221,27 @@ static class P
             bool locked;
             try { locked = len >= 16 && Marshal.ReadInt32(buf, 12) == 0; } finally { WTSFreeMemory(buf); }
             string desk = Attach();
-            if (desk == "Default") { lockFlow = false; return false; }
-            if (desk != "Winlogon") return false;
-            if (locked) lockFlow = true;
-            return locked || lockFlow;
+            bool secure = false;
+            if (desk == "Winlogon")
+            {
+                defaultSince = DateTime.MinValue;
+                if (locked) lockFlow = true;
+                secure = locked || lockFlow;
+            }
+            else if (desk == "Default" && lockFlow)
+            {
+                if (defaultSince == DateTime.MinValue) defaultSince = DateTime.UtcNow;
+                if (DateTime.UtcNow - defaultSince < TimeSpan.FromSeconds(3)) secure = true;
+                else { lockFlow = false; defaultSince = DateTime.MinValue; }
+            }
+            else
+            {
+                defaultSince = DateTime.MinValue;
+                if (desk == "Default") lockFlow = false;
+            }
+            string state = "state locked=" + locked + " desktop=" + (desk.Length == 0 ? "unknown" : desk) + " flow=" + lockFlow + " secure=" + secure;
+            if (state != lastState) { Log(state); lastState = state; }
+            return secure;
         }
         catch (Exception e) { Log("state: " + e.Message); return false; }
     }

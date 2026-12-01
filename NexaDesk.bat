@@ -1,7 +1,7 @@
 @echo off
 rem ============================================================================================================
 rem  NexaDesk - the ONLY launcher. Double-click for the menu, or run it with a command:
-rem    NexaDesk.bat release, update, force, windows, android, server, security, check, diagnose,
+rem    NexaDesk.bat release, update, force, windows, folder, android, server, security, check, diagnose,
 rem                 auto-on, auto-off, migrate, help          (extra flags are passed on, e.g.  NexaDesk.bat update -Force)
 rem  No parenthesised blocks are used on purpose: folders such as "NexaDesk(1)" would break them.
 rem ============================================================================================================
@@ -33,12 +33,13 @@ echo ==============================================
 echo   1) FULL FORCED RELEASE   server + EXE + APK + require update on devices
 echo   2) QUICK WEB UPDATE   UI/logic only; does not rebuild the Android APK
 echo   3) FORCED UPDATE      force web update and start Android APK update when supported
-echo   4) Build Windows EXE only
+echo   4) Build Windows EXEs + full source-folder ZIP
 echo   5) Build Android APK only
 echo   6) Repair / create the server (Cloudflare)
 echo   7) Security check   (type 8 to also allow safe fixes)
 echo   8) Security check + apply safe fixes
 echo   9) Check what the server publishes (self-test)
+echo  10) Rebuild the complete source-folder ZIP
 echo   R) Android release   build APK + publish the update
 echo   F) Forced Android release   build APK + require the update
 echo   D) Diagnose "the app does not open"
@@ -58,6 +59,7 @@ if "%c%"=="6" set "CMD=server"
 if "%c%"=="7" set "CMD=security"
 if "%c%"=="8" set "CMD=security-fix"
 if "%c%"=="9" set "CMD=check"
+if "%c%"=="10" set "CMD=folder"
 if /i "%c%"=="r" set "CMD=android-release"
 if /i "%c%"=="f" set "CMD=android-release"
 if /i "%c%"=="d" set "CMD=diagnose"
@@ -79,6 +81,7 @@ if /i "%CMD%"=="update"       goto dispatch_update
 if /i "%CMD%"=="force"        goto dispatch_force
 if /i "%CMD%"=="android-release" goto dispatch_android_release
 if /i "%CMD%"=="windows"      goto dispatch_windows
+if /i "%CMD%"=="folder"       goto dispatch_folder
 if /i "%CMD%"=="android"      goto dispatch_android
 if /i "%CMD%"=="server"       goto dispatch_server
 if /i "%CMD%"=="cloudflare"   goto dispatch_server
@@ -109,6 +112,9 @@ call :ps release-android.ps1%ARGS%
 goto :eof
 :dispatch_windows
 call :ps build-windows.ps1
+goto :eof
+:dispatch_folder
+call :ps package-project.ps1
 goto :eof
 :dispatch_android
 call :ps build-android.ps1
@@ -147,7 +153,9 @@ echo   update       quick web-only update   flags: -Force  -NoBump  -RecoveryKey
 echo   android-release  build Android APK and publish a signed update (Cloudflare token required)
 echo   android-release -Force  publish a mandatory Android update (Android may still show its system confirmation)
 echo   force        quick mandatory update; Android starts its APK installer when supported
-echo   windows      build the Windows EXE        android   build the Android APK
+echo   windows      build Windows EXEs + full source-folder ZIP
+echo   folder       rebuild the complete source-folder ZIP
+echo   android      build the Android APK
 echo   server       create / repair the Cloudflare server
 echo   security     check packages   flags: -Fix  -Force
 echo   check        test what the server publishes

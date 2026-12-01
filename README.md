@@ -10,9 +10,9 @@ Components
 ## Quick start (Windows PC)
 1. Install Node.js 22.12+ LTS (the build tools need it), Git for Windows, and (for the APK) JDK 17 + Android Studio SDK with `ANDROID_HOME` set.
 2. Double-click `NexaDesk.bat` -> **1) FULL FORCED RELEASE**. First run it logs in to Cloudflare (browser), creates the server, builds
-   `output\NexaDesk-Setup.exe` + `NexaDesk.apk`, publishes a mandatory update and pings devices. Android may still show its system install confirmation.
+   Windows installer, portable builds, and a complete source-folder ZIP in `output\`, plus `NexaDesk.apk`; it publishes a mandatory update and pings devices. Android may still show its system install confirmation.
 3. Install the EXE / APK. ID and password are there immediately - no server to run, nothing to type.
-4. Later: **2) QUICK UPDATE** for UI/logic changes (no rebuild, all devices update instantly), **1)** when native parts change.
+4. Later: **2) QUICK UPDATE** for UI/logic changes (no rebuild, all devices update instantly), **1)** when native parts change. Choose **4) Build Windows EXEs + full source-folder ZIP** to rebuild locally.
 
 ## Hosting the server on Cloudflare (no VPS needed)
 `NexaDesk.bat server` (menu option 6; also runs automatically on the first release): it logs in, deploys `cloudflare/` as a Worker + Durable Object, creates the secret and prints your `wss://…workers.dev` URL. Do NOT upload `server/server.js` to Workers (it is Node-only). Optional Cloudflare TURN: `npx wrangler secret put TURN_KEY_ID` and `TURN_API_TOKEN`.

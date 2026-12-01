@@ -42,6 +42,7 @@ if ($cloudSha) {
   if ($Force) { & "$PSScriptRoot\publish-ota.ps1" -NoBump -Force }
   else { & "$PSScriptRoot\publish-ota.ps1" -NoBump }
 }
+& "$PSScriptRoot\package-project.ps1" -Root $root
 Write-Host "`nAll done. Installers are in output\" -ForegroundColor Green
 } catch {
   if ($previousVersion -and $releaseVersion) {

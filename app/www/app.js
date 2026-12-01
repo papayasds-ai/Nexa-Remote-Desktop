@@ -245,12 +245,15 @@ function startLockWatch() {
   h.lockTimer = setInterval(async () => {
     if (host !== h) return clearInterval(h.lockTimer);
     let st = 'off'; try { st = await window.nexa.lockSvc.state(); } catch (_) {}
-    if (st === 'secure' && !h.sec) await enterSecure(h);
-    else if (st !== 'secure' && h.sec) await leaveSecure(h);
+    if (st === 'secure') { h.unlockSince = 0; h.unlockRetryAt = 0; if (!h.sec) await enterSecure(h); }
+    else if (h.sec && !h.leaving) {
+      if (!h.unlockSince) h.unlockSince = Date.now();
+      if (Date.now() - h.unlockSince >= 1800 && Date.now() >= (h.unlockRetryAt || 0)) await leaveSecure(h);
+    }
   }, 800);
 }
 async function enterSecure(h) {
-  h.sec = true;
+  h.sec = true; h.unlockSince = 0; h.unlockRetryAt = 0; h.leaving = false;
   try {
     h.cv = document.createElement('canvas'); h.cv.width = 1280; h.cv.height = 720;
     const ctx = h.cv.getContext('2d'); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 1280, 720);
@@ -268,17 +271,31 @@ async function enterSecure(h) {
   } catch (_) { h.sec = false; }
 }
 async function leaveSecure(h) {
-  h.sec = false;
+  if (!h.sec || h.leaving) return;
+  h.leaving = true;
   try {
     let t = h.origTrack;
     if (!t || t.readyState !== 'live') {   // the screen capture stopped while locked: start it again (no prompt, the app picks the screen itself)
-      const s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false });
+      let s = null;
+      for (let i = 0; i < 12 && host === h; i++) {
+        let st = 'off'; try { st = await window.nexa.lockSvc.state(); } catch (_) {}
+        if (st === 'secure') { h.unlockSince = 0; return; }
+        try { s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false }); break; }
+        catch (e) { if (i === 11) throw e; await new Promise(r => setTimeout(r, 500)); }
+      }
+      if (!s) return;
       t = s.getVideoTracks()[0]; try { t.contentHint = 'detail'; } catch (_) {}
       t.onended = () => { if (host === h && !h.sec) endHost(true); };
       h.stream = s;
     }
-    await h.vsender.replaceTrack(t); h.origTrack = null; log('host', h.peer, 'PC unlocked: back to the normal screen');
-  } catch (_) { endHost(true); }
+    if (host !== h) { try { t.stop(); } catch (_) {} return; }
+    await h.vsender.replaceTrack(t); h.origTrack = null; h.sec = false; h.unlockSince = 0; h.captureRetryLogged = false;
+    log('host', h.peer, 'PC unlocked: back to the normal screen');
+  } catch (_) {
+    let st = 'off'; try { st = await window.nexa.lockSvc.state(); } catch (_) {}
+    if (host === h && st === 'secure') { h.unlockSince = 0; return; }
+    if (host === h) { h.unlockRetryAt = Date.now() + 3000; if (!h.captureRetryLogged) { log('host', h.peer, 'normal screen capture is not ready; keeping the session and retrying'); h.captureRetryLogged = true; } }
+  } finally { h.leaving = false; }
 }
 async function startHost(from, secret, perm) {
   const wantSound = S.get('shareAudio', false); let stream;
